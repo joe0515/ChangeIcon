@@ -1,3 +1,39 @@
+# ChangeIcon v0.8.0
+
+> 发布日期：2026-12-29
+
+---
+
+## ✨ 重要更新
+
+### 原生液态玻璃交通灯（红黄绿按钮）
+
+- **根因**：`Package.swift` 声明 `.macOS(.v14)` 后，SwiftPM 将二进制的 `LC_BUILD_VERSION` 链接 SDK 写为 14.0；macOS 27 依据链接 SDK 版本（需 ≥ 26）决定交通灯渲染方式，sdk < 26 的应用一律以兼容模式绘制旧式扁平红黄绿
+- **修复**：`scripts/build_app.sh` 与 `scripts/build_dmg.sh` 在签名前用 `vtool -set-build-version macos 14.0 "$(xcrun --show-sdk-version)"` 提升链接 SDK，同时保留 `minos 14.0` 以维持 macOS 14 兼容
+- **效果**：激活态为玻璃高光红黄绿并支持悬停显示 × / − / ↗ 符号，未激活为带边缘高光的玻璃灰圆点
+
+### 应用入口切换为纯 AppKit
+
+- 新增 `Sources/main.swift`：`NSApplication` + `AppDelegate` 直接启动，规避 SwiftUI `App`/`WindowGroup` 入口在 macOS 27 下回退旧式交通灯的问题
+- `Sources/AppDelegate.swift`：承接主窗口创建（`NSHostingView` 承载 SwiftUI 根视图）、主菜单（迁移原 `.commands` 命令组）与设置窗口（迁移原 `Settings` 场景）
+- `Sources/ChangeIconApp.swift`：由 SwiftUI `App` 改为根 `View`，移除 `WindowGroup` 与 `OpenWindowBridge`
+- `Sources/ContentView.swift`：移除失效的 `openWindow` 环境桥接
+
+## 🎨 界面完善
+
+- 搜索框改用原生液态玻璃输入样式 `glassField`（macOS 26+ `glassEffect`，旧系统降级 `.regularMaterial`）
+- 并排玻璃按钮统一包裹 `glassGroup`（`GlassEffectContainer`），实现光学折射与融合
+- 详情页「应用当前外观图标」「恢复原始图标」与侧栏「添加应用」补齐主/次玻璃按钮样式
+
+## 📦 下载
+
+| 文件 | 架构 |
+|------|------|
+| ChangeIcon-0.8.0-arm64.dmg | Apple Silicon |
+| ChangeIcon-0.8.0-x86_64.dmg | Intel Mac |
+
+---
+
 # ChangeIcon v0.7.1
 
 > 发布日期：2026-12-28

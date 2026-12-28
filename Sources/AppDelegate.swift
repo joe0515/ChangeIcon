@@ -13,7 +13,12 @@ final class SharedAppState {
     weak var applier: IconApplier?
     weak var previewCache: IconPreviewCache?
     weak var dock: DockManager?
-    var openWindowAction: ((String) -> Void)?
+    weak var mainWindow: NSWindow?
+    weak var settingsWindow: NSWindow?
+    weak var appDelegate: AppDelegate?
+    weak var permissions: PermissionManager?
+    weak var sudoersManager: SudoersManager?
+    weak var backup: BackupManager?
 }
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
@@ -25,6 +30,7 @@ final class SharedAppState {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         logger.info("ChangeIcon started")
+        SharedAppState.shared.appDelegate = self
 
         activityToken = ProcessInfo.processInfo.beginActivity(
             options: [.latencyCritical, .userInitiated],
@@ -32,6 +38,8 @@ final class SharedAppState {
         )
 
         setupStatusItem()
+        setupMainMenu()
+        installNativeMainWindow()
 
         // Single delayed refresh covers system-launch icon override window
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
@@ -326,8 +334,135 @@ final class SharedAppState {
         restoreOrOpenMainWindow()
     }
 
+    /// Install the AppKit-native main window hosting the SwiftUI root view.
+    ///
+    /// macOS 27 renders legacy flat traffic lights for processes using SwiftUI's
+    /// `App`/`WindowGroup` entry point. A pure AppKit `NSWindow` with
+    /// `.fullSizeContentView` and a transparent titlebar restores the native
+    /// Liquid Glass traffic lights.
+    func installNativeMainWindow() {
+        guard SharedAppState.shared.mainWindow?.isVisible != true else { return }
+        let window = NSWindow(contentRect: NSRect(x: 500, y: 350, width: 520, height: 560),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                              backing: .buffered, defer: false)
+        window.identifier = NSUserInterfaceItemIdentifier("main")
+        window.title = "ChangeIcon"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
+        window.backgroundColor = .clear
+        window.isOpaque = true
+        window.hasShadow = true
+        let hostingView = NSHostingView(rootView: ChangeIconApp())
+        hostingView.frame = NSRect(x: 0, y: 0, width: 520, height: 560)
+        window.contentView = hostingView
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        SharedAppState.shared.mainWindow = window
+    }
+
+    // MARK: - Main Menu & Settings Window
+
+    private func setupMainMenu() {
+        let mainMenu = NSMenu()
+        NSApp.mainMenu = mainMenu
+
+        let appMenuItem = NSMenuItem()
+        mainMenu.addItem(appMenuItem)
+        let appMenu = NSMenu()
+        appMenuItem.submenu = appMenu
+        appMenu.addItem(withTitle: "关于 ChangeIcon", action: #selector(showAbout), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "设置…", action: #selector(openSettingsWindow), keyEquivalent: ",")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "退出 ChangeIcon", action: #selector(quitApp), keyEquivalent: "q")
+
+        let fileMenuItem = NSMenuItem()
+        mainMenu.addItem(fileMenuItem)
+        let fileMenu = NSMenu(title: "文件")
+        fileMenuItem.submenu = fileMenu
+        fileMenu.addItem(withTitle: "打开主窗口", action: #selector(openMainWindow), keyEquivalent: "o")
+
+        let actionMenuItem = NSMenuItem()
+        mainMenu.addItem(actionMenuItem)
+        let actionMenu = NSMenu(title: "操作")
+        actionMenuItem.submenu = actionMenu
+
+        let applyItem = NSMenuItem(title: "应用当前外观图标", action: #selector(applyCurrentIcons), keyEquivalent: "r")
+        applyItem.keyEquivalentModifierMask = [.command, .shift]
+        actionMenu.addItem(applyItem)
+
+        let applyAllItem = NSMenuItem(title: "批量应用全部方案", action: #selector(applyAllSchemes), keyEquivalent: "b")
+        applyAllItem.keyEquivalentModifierMask = [.command, .shift]
+        actionMenu.addItem(applyAllItem)
+
+        actionMenu.addItem(.separator())
+
+        let refreshItem = NSMenuItem(title: "刷新图标缓存", action: #selector(refreshCache), keyEquivalent: "f")
+        refreshItem.keyEquivalentModifierMask = [.command, .shift]
+        actionMenu.addItem(refreshItem)
+
+        let windowMenuItem = NSMenuItem()
+        mainMenu.addItem(windowMenuItem)
+        let windowMenu = NSMenu(title: "窗口")
+        windowMenuItem.submenu = windowMenu
+        windowMenu.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windowMenu.addItem(withTitle: "关闭", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        NSApp.windowsMenu = windowMenu
+    }
+
+    @objc private func showAbout() {
+        NSApp.orderFrontStandardAboutPanel(nil)
+    }
+
+    @objc private func applyAllSchemes() {
+        guard let s = SharedAppState.shared.store,
+              let a = SharedAppState.shared.appearance,
+              let apl = SharedAppState.shared.applier,
+              let pc = SharedAppState.shared.previewCache else { return }
+        Task {
+            await s.applyAll(appearance: a.current, applier: apl)
+            pc.removeAll()
+        }
+    }
+
+    @objc private func openSettingsWindow() {
+        if let w = SharedAppState.shared.settingsWindow, w.isVisible {
+            if w.isMiniaturized { w.deminiaturize(nil) }
+            w.makeKeyAndOrderFront(nil)
+            return
+        }
+        let s = SharedAppState.shared
+        guard let store = s.store, let permissions = s.permissions,
+              let sudoers = s.sudoersManager, let backup = s.backup else { return }
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 480),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered, defer: false
+        )
+        window.title = "设置"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
+        window.backgroundColor = .clear
+        window.isOpaque = true
+        window.hasShadow = true
+        let view = SettingsView()
+            .environmentObject(store)
+            .environmentObject(permissions)
+            .environmentObject(sudoers)
+            .environmentObject(backup)
+        let hosting = NSHostingView(rootView: view)
+        hosting.frame = NSRect(origin: .zero, size: window.frame.size)
+        window.contentView = hosting
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        SharedAppState.shared.settingsWindow = window
+    }
+
     /// Restore the existing main window if available (including from minimized state),
-    /// otherwise create a new one via `openWindowAction`.
+    /// otherwise create a new one.
     ///
     /// This prevents duplicate windows when clicking the Dock icon or menu bar item
     /// while the main window is minimized or behind other apps.
@@ -335,7 +470,7 @@ final class SharedAppState {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
 
-        // 精确匹配主窗口（identifier == "main"，对应 WindowGroup(id: "main")）。
+        // 精确匹配主窗口（identifier == "main"）。
         // 不能用 title 匹配——设置窗口标题同为 "ChangeIcon"，会误匹配导致
         // 只把设置窗口置前、主窗口无法打开。
         if let w = NSApp.windows.first(where: { $0.identifier?.rawValue == "main" }) {
@@ -346,10 +481,7 @@ final class SharedAppState {
             return
         }
 
-        // No existing window — create one
-        if let action = SharedAppState.shared.openWindowAction {
-            action("main")
-        }
+        installNativeMainWindow()
     }
 
     @objc private func applyCurrentIcons() {

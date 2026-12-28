@@ -52,6 +52,13 @@ fi
 cp "$BINARY_SRC" "$APP_DIR/Contents/MacOS/ChangeIcon"
 chmod +x "$APP_DIR/Contents/MacOS/ChangeIcon"
 
+# SwiftPM 将 LC_BUILD_VERSION 的 sdk 写为 14.0，macOS 27 会以兼容模式渲染
+# 旧式扁平交通灯；提升 sdk 到当前 Xcode SDK（保留 minos 14.0）启用液态玻璃。
+SDK_VERSION="$(xcrun --show-sdk-version)"
+/usr/bin/vtool -set-build-version macos 14.0 "$SDK_VERSION" \
+  -replace -output "$APP_DIR/Contents/MacOS/ChangeIcon" \
+  "$APP_DIR/Contents/MacOS/ChangeIcon"
+
 # Build and copy helper（指定目标架构，避免交叉编译时 helper 与本机架构不一致）
 swiftc "$ROOT_DIR/seticon_helper.swift" "$ROOT_DIR/Sources/IconPadding.swift" -target "${ARCH}-apple-macosx14.0" -o "$ROOT_DIR/build/seticon-${ARCH}"
 cp "$ROOT_DIR/build/seticon-${ARCH}" "$APP_DIR/Contents/MacOS/seticon"

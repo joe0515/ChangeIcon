@@ -51,6 +51,14 @@ cp "$ROOT_DIR/build/seticon" "$APP_DIR/Contents/MacOS/seticon"
 chmod +x "$APP_DIR/Contents/MacOS/ChangeIcon"
 chmod +x "$APP_DIR/Contents/MacOS/seticon"
 
+# SwiftPM 按 Package.swift 的 .macOS(.v14) 将 LC_BUILD_VERSION 的 sdk 写为 14.0，
+# 导致 macOS 27 以兼容模式渲染旧式扁平交通灯。将 sdk 提升到当前 Xcode SDK
+# （保留 minos 14.0 以维持系统兼容），启用原生液态玻璃交通灯与玻璃控件。
+SDK_VERSION="$(xcrun --show-sdk-version)"
+/usr/bin/vtool -set-build-version macos 14.0 "$SDK_VERSION" \
+  -replace -output "$APP_DIR/Contents/MacOS/ChangeIcon" \
+  "$APP_DIR/Contents/MacOS/ChangeIcon"
+
 echo "✍️ Signing..."
 # 嵌套可执行文件（helper）必须先单独签名，否则签名整个 bundle 会失败
 codesign --force --sign - --entitlements "$ROOT_DIR/Resources/ChangeIcon.entitlements" "$APP_DIR/Contents/MacOS/ChangeIcon" 2>/dev/null || true

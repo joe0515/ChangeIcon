@@ -65,21 +65,24 @@ struct SettingsView: View {
             }
 
             HStack(spacing: 12) {
-                Button {
-                    exportBackup()
-                } label: {
-                    Label("导出备份", systemImage: "square.and.arrow.up")
-                }
-                .glassButtonStyle(primary: true)
-                .disabled(backup.isWorking)
+                HStack(spacing: 10) {
+                    Button {
+                        exportBackup()
+                    } label: {
+                        Label("导出备份", systemImage: "square.and.arrow.up")
+                    }
+                    .glassButtonStyle(primary: true)
+                    .disabled(backup.isWorking)
 
-                Button {
-                    importBackup()
-                } label: {
-                    Label("导入备份", systemImage: "square.and.arrow.down")
+                    Button {
+                        importBackup()
+                    } label: {
+                        Label("导入备份", systemImage: "square.and.arrow.down")
+                    }
+                    .glassButtonStyle(primary: false)
+                    .disabled(backup.isWorking)
                 }
-                .glassButtonStyle(primary: false)
-                .disabled(backup.isWorking)
+                .glassGroup(spacing: 10)
 
                 Spacer()
             }
@@ -244,7 +247,7 @@ struct SettingsView: View {
                 .padding(.leading, 28)
                 .fixedSize(horizontal: false, vertical: true)
 
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 if !sudoersManager.isConfigured {
                     Button {
                         Task {
@@ -307,6 +310,7 @@ struct SettingsView: View {
                 }
                 .glassButtonStyle(primary: false)
             }
+            .glassGroup(spacing: 10)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)

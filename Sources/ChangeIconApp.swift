@@ -4,9 +4,12 @@ import OSLog
 
 private let logger = Logger(subsystem: "com.local.ChangeIcon", category: "App")
 
-@main
-struct ChangeIconApp: App {
-    @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
+/// Root SwiftUI view hosted inside the AppKit-native main window.
+///
+/// The window itself is created by `AppDelegate` (see `installNativeMainWindow`)
+/// because SwiftUI's `App`/`WindowGroup` entry point makes macOS 27 render
+/// legacy flat traffic lights instead of native Liquid Glass traffic lights.
+struct ChangeIconApp: View {
     @StateObject private var store = IconSchemeStore()
     @StateObject private var appearance = AppearanceMonitor()
     @StateObject private var applier = IconApplier()
@@ -24,95 +27,48 @@ struct ChangeIconApp: App {
         !permissions.userDismissed && !permissions.allGranted
     }
 
-    var body: some Scene {
-        WindowGroup("ChangeIcon", id: "main") {
-            ZStack {
-                if shouldShowGuide {
-                    PermissionGuideView(permissions: permissions, sudoersManager: sudoersManager)
-                } else {
-                    mainContent
-                }
-            }
-            .animation(.easeInOut(duration: 0.3), value: shouldShowGuide)
-            .windowGlassBackground()
-            .onReceive(NotificationCenter.default.publisher(for: .openMainWindow)) { _ in
-                NSApp.setActivationPolicy(.regular)
-                NSApp.activate(ignoringOtherApps: true)
-                // 精确匹配主窗口（identifier == "main"），避免误匹配设置窗口
-                if let w = NSApp.windows.first(where: { $0.identifier?.rawValue == "main" }) {
-                    w.makeKeyAndOrderFront(nil)
-                }
-            }
-            .modifier(OpenWindowBridge())
-            .onAppear {
-                permissions.checkAll()
-                SharedAppState.shared.store = store
-                SharedAppState.shared.appearance = appearance
-                SharedAppState.shared.applier = applier
-                SharedAppState.shared.previewCache = previewCache
-                SharedAppState.shared.dock = dock
-                Task { await sudoersManager.checkConfiguration() }
-            }
-            .alert(dock.restartAlertTitle, isPresented: $dock.needsRestartAlert) {
-                Button("立即重启") {
-                    Task { await dock.restartAllQueuedApps() }
-                }
-                Button("稍后手动重启", role: .cancel) {
-                    dock.restartApps.removeAll()
-                }
-            } message: {
-                Text(dock.restartAlertMessage)
-            }
-            .onChange(of: permissions.allGranted) { _, granted in
-                if granted { logger.info("All permissions granted — loading main UI") }
-            }
-        }
-        .windowStyle(.hiddenTitleBar)
-        .commands {
-            CommandGroup(after: .newItem) {
-                Button("应用当前外观图标") {
-                    Task {
-                        await applier.applyIfNeeded(schemes: store.schemes, appearance: appearance.current, force: true)
-                        previewCache.removeAll()
-                    }
-                }
-                .keyboardShortcut("r", modifiers: [.command, .shift])
-                .disabled(store.schemes.isEmpty)
-
-                Button("批量应用全部方案") {
-                    Task {
-                        await store.applyAll(appearance: appearance.current, applier: applier)
-                        previewCache.removeAll()
-                    }
-                }
-                .keyboardShortcut("b", modifiers: [.command, .shift])
-                .disabled(store.schemes.isEmpty)
-
-                Divider()
-
-                Button("刷新图标缓存") {
-                    Task {
-                        await applier.refreshIconCache(for: store.schemes.map(\.appURL))
-                        previewCache.removeAll()
-                    }
-                }
-                .keyboardShortcut("f", modifiers: [.command, .shift])
-                .disabled(store.schemes.isEmpty)
-            }
-        }
-
-        Settings {
-            SettingsView()
-                .environmentObject(store)
-                .environmentObject(permissions)
-                .environmentObject(sudoersManager)
-                .environmentObject(backup)
-        }
-
-
+    var body: some View {
+        mainWindowContent
     }
 
-    // MARK: - Main Content
+    // MARK: - Main Window Content
+
+    private var mainWindowContent: some View {
+        ZStack {
+            if shouldShowGuide {
+                PermissionGuideView(permissions: permissions, sudoersManager: sudoersManager)
+            } else {
+                mainContent
+            }
+        }
+        .animation(.easeInOut(duration: 0.3), value: shouldShowGuide)
+        .windowGlassBackground(guideWidth: shouldShowGuide ? 520 : nil)
+        .onAppear {
+            permissions.checkAll()
+            SharedAppState.shared.store = store
+            SharedAppState.shared.appearance = appearance
+            SharedAppState.shared.applier = applier
+            SharedAppState.shared.previewCache = previewCache
+            SharedAppState.shared.dock = dock
+            SharedAppState.shared.permissions = permissions
+            SharedAppState.shared.sudoersManager = sudoersManager
+            SharedAppState.shared.backup = backup
+            Task { await sudoersManager.checkConfiguration() }
+        }
+        .alert(dock.restartAlertTitle, isPresented: $dock.needsRestartAlert) {
+            Button("立即重启") {
+                Task { await dock.restartAllQueuedApps() }
+            }
+            Button("稍后手动重启", role: .cancel) {
+                dock.restartApps.removeAll()
+            }
+        } message: {
+            Text(dock.restartAlertMessage)
+        }
+        .onChange(of: permissions.allGranted) { _, granted in
+            if granted { logger.info("All permissions granted — loading main UI") }
+        }
+    }
 
     @ViewBuilder
     private var mainContent: some View {
@@ -146,24 +102,6 @@ struct ChangeIconApp: App {
                         await applier.apply(enabledSchemes, appearance: appearance.current)
                         previewCache.removeAll()
                     }
-                }
-            }
-    }
-}
-
-// MARK: - OpenWindow Bridge
-
-/// Captures the SwiftUI `openWindow` environment action and stores it on
-/// `SharedAppState` so AppDelegate can recreate the main window after it
-/// has been closed (e.g. Dock icon click).
-private struct OpenWindowBridge: ViewModifier {
-    @Environment(\.openWindow) private var openWindow
-
-    func body(content: Content) -> some View {
-        content
-            .onAppear {
-                SharedAppState.shared.openWindowAction = { id in
-                    openWindow(id: id)
                 }
             }
     }

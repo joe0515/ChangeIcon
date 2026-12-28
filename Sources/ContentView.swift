@@ -3,7 +3,6 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ContentView: View {
-    @Environment(\.openWindow) private var openWindow
     @EnvironmentObject private var store: IconSchemeStore
     @EnvironmentObject private var appearance: AppearanceMonitor
     @EnvironmentObject private var applier: IconApplier
@@ -40,9 +39,6 @@ struct ContentView: View {
         .frame(minWidth: 960)
         .onAppear {
             selection = selection ?? store.schemes.first?.id
-            SharedAppState.shared.openWindowAction = { id in
-                openWindow(id: id)
-            }
         }
         .onChange(of: store.schemes) { _, schemes in
             if let selection, schemes.contains(where: { $0.id == selection }) {
@@ -86,7 +82,7 @@ struct ContentView: View {
 
     private var sidebar: some View {
         VStack(spacing: 0) {
-            HStack {
+            HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(.secondary)
                 TextField("搜索应用名称或路径", text: $searchText)
@@ -101,8 +97,9 @@ struct ContentView: View {
                     .buttonStyle(.plain)
                 }
             }
-            .padding(8)
-            .glassCard(cornerRadius: 8)
+            .padding(.horizontal, 10)
+            .frame(height: 36)
+            .glassField(cornerRadius: 10)
             .padding([.horizontal, .top], 12)
 
             List(filteredSchemes, selection: $selection) { scheme in
@@ -149,12 +146,13 @@ struct ContentView: View {
 
             Divider()
 
-            HStack {
+            HStack(spacing: 10) {
                 Button {
                     pickApps()
                 } label: {
                     Label("添加应用", systemImage: "plus")
                 }
+                .glassButtonStyle(primary: true)
                 .keyboardShortcut("o", modifiers: .command)
 
                 Spacer()
@@ -173,6 +171,7 @@ struct ContentView: View {
                 .menuStyle(.borderlessButton)
                 .frame(width: 28)
             }
+            .glassGroup(spacing: 10)
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
         }
@@ -200,6 +199,7 @@ struct ContentView: View {
                     } label: {
                         Label("添加应用", systemImage: "plus")
                     }
+                    .glassButtonStyle(primary: true)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -1032,37 +1032,40 @@ private struct SchemeDetailView: View {
                 .font(.headline)
 
             HStack(spacing: 12) {
-                Button {
-                    isApplying = true
-                    Task {
-                        await applier.apply([scheme], appearance: appearance.current)
-                        previewCache.removeAll()
-                        isApplying = false
+                HStack(spacing: 10) {
+                    Button {
+                        isApplying = true
+                        Task {
+                            await applier.apply([scheme], appearance: appearance.current)
+                            previewCache.removeAll()
+                            isApplying = false
+                        }
+                    } label: {
+                        Label("应用当前外观图标", systemImage: "paintbrush.pointed.fill")
                     }
-                } label: {
-                    Label("应用当前外观图标", systemImage: "paintbrush.pointed.fill")
-                }
-                .glassButtonStyle(primary: true)
-                .disabled(isApplying)
-                .keyboardShortcut("r", modifiers: .command)
+                    .glassButtonStyle(primary: true)
+                    .disabled(isApplying)
+                    .keyboardShortcut("r", modifiers: .command)
 
-                Button {
-                    Task {
-                        await applier.restore(scheme)
-                        previewCache.removeAll()
+                    Button {
+                        Task {
+                            await applier.restore(scheme)
+                            previewCache.removeAll()
+                        }
+                    } label: {
+                        Label("恢复原始图标", systemImage: "arrow.uturn.backward")
                     }
-                } label: {
-                    Label("恢复原始图标", systemImage: "arrow.uturn.backward")
-                }
-                .glassButtonStyle()
+                    .glassButtonStyle()
 
-                Button {
-                    exportIcon(for: scheme)
-                } label: {
-                    Label("导出当前图标", systemImage: "square.and.arrow.up")
+                    Button {
+                        exportIcon(for: scheme)
+                    } label: {
+                        Label("导出当前图标", systemImage: "square.and.arrow.up")
+                    }
+                    .glassButtonStyle()
+                    .disabled(scheme.iconURL(for: appearance.current) == nil)
                 }
-                .glassButtonStyle()
-                .disabled(scheme.iconURL(for: appearance.current) == nil)
+                .glassGroup(spacing: 10)
 
                 Spacer()
 
@@ -1148,20 +1151,23 @@ private struct IconDropTarget: View {
                     .font(.headline)
                     .foregroundStyle(accent)
                 Spacer()
-                if iconURL != nil, let onDelete {
-                    Button(role: .destructive) {
-                        onDelete()
-                    } label: {
-                        Label("删除", systemImage: "trash")
+                HStack(spacing: 10) {
+                    if iconURL != nil, let onDelete {
+                        Button(role: .destructive) {
+                            onDelete()
+                        } label: {
+                            Label("删除", systemImage: "trash")
+                        }
+                        .glassButtonStyle()
                     }
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(.red)
+                    Button {
+                        pickIcon()
+                    } label: {
+                        Label(iconURL != nil ? "替换" : "选择", systemImage: "folder")
+                    }
+                    .glassButtonStyle()
                 }
-                Button {
-                    pickIcon()
-                } label: {
-                    Label(iconURL != nil ? "替换" : "选择", systemImage: "folder")
-                }
+                .glassGroup(spacing: 10)
             }
 
             HStack(spacing: 16) {
