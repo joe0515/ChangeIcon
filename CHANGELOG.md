@@ -1,3 +1,36 @@
+# ChangeIcon v0.7.1
+
+> 发布日期：2026-12-28
+
+---
+
+## 🔧 Bug 修复
+
+### 图标偏大（macOS 27 下图标比其他软件大）
+
+- **现象**：升级 macOS 27.3 后设置深浅色图标，部分图标视觉尺寸明显大于系统图标（约 1.5～2 倍）
+- **根因**：图标留白（padding）只在直连设置路径生效；macOS 27 的 `/Applications` 写保护使所有图标都走管理员授权路径（`seticon_helper`），该路径直接写入原始图，**绕过留白处理**，导致无留白图标撑满画布而偏大
+- **修复**：将留白逻辑提取为共享模块 `Sources/IconPadding.swift`，主程序与 `seticon_helper` 共用；helper 改为 `@main` 入口以支持多文件联合编译；顺带修正 alpha 通道检测（不再硬编码 `alphaIdx = 3`）
+
+### 涉及文件
+- `Sources/IconPadding.swift` — 新建（共享留白模块）
+- `Sources/IconApplier.swift` — 调用共享模块
+- `seticon_helper.swift` — 应用留白 + `@main` 重构
+- `scripts/build_app.sh` / `scripts/build_dmg.sh` — helper 联合编译共享模块
+
+## 🎨 界面升级
+
+### 按 macOS 27 Liquid Glass 规范完善界面
+
+- 权限引导页按钮由旧 `.borderedProminent` 升级为液态玻璃按钮样式（`.glass` / `.glassProminent`）
+- 权限引导页与详情页背景由不透明 `windowBackgroundColor` 升级为毛玻璃材质（`.regularMaterial`），配合透明窗口呈现桌面折射的液态玻璃观感
+
+### 涉及文件
+- `Sources/PermissionGuideView.swift` — 按钮与背景玻璃化
+- `Sources/ContentView.swift` — 详情页背景玻璃化
+
+---
+
 # ChangeIcon v0.7.0
 
 > 发布日期：2026-09-19

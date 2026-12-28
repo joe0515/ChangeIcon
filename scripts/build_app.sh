@@ -6,8 +6,8 @@ CONFIGURATION="${1:-debug}"
 CONFIG_CAP="${CONFIGURATION:0:1:u}${CONFIGURATION:1}"   # 首字母大写：debug→Debug, release→Release
 APP_DIR="$ROOT_DIR/build/ChangeIcon.app"
 
-# Use Xcode toolchain (required for macOS 27 SDK builds)
-export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode-beta.app/Contents/Developer}"
+# Use Xcode toolchain (default to the active `xcode-select` toolchain)
+export DEVELOPER_DIR="${DEVELOPER_DIR:-$(xcode-select -p)}"
 
 cd "$ROOT_DIR"
 
@@ -17,7 +17,7 @@ echo "🔨 Building main app..."
 swift build -c "$CONFIGURATION" --disable-sandbox -Xswiftc -disable-sandbox
 
 echo "🔧 Building helper..."
-swiftc "$ROOT_DIR/seticon_helper.swift" -o "$ROOT_DIR/build/seticon"
+swiftc "$ROOT_DIR/seticon_helper.swift" "$ROOT_DIR/Sources/IconPadding.swift" -o "$ROOT_DIR/build/seticon"
 
 echo "📦 Packaging..."
 rm -rf "$APP_DIR"

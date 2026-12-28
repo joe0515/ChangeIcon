@@ -415,7 +415,7 @@ private struct SchemeDetailView: View {
             }
             .overlayScrollers()
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(.regularMaterial)
         .task(id: scheme.id) {
             showSuggestions = false
             libraryMatches = []

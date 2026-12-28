@@ -116,7 +116,7 @@ struct PermissionGuideView: View {
                             .frame(maxWidth: .infinity)
                             .frame(height: 20)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .glassButtonStyle(primary: true)
                     .controlSize(.large)
                     .padding(.horizontal, 20)
                 }
@@ -132,7 +132,7 @@ struct PermissionGuideView: View {
         }
         .frame(width: 520)
         .frame(minHeight: 420)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(.regularMaterial)
         .task {
             permissions.checkAll()
             permissions.startPolling()
@@ -211,7 +211,7 @@ struct PermissionGuideView: View {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 6)
                 }
-                .buttonStyle(.borderedProminent)
+                .glassButtonStyle(primary: true)
                 .controlSize(.small)
                 .disabled(isConfiguringSudoers)
             }
@@ -258,7 +258,7 @@ private struct PermissionRow: View {
                         .padding(.horizontal, 16)
                         .padding(.vertical, 6)
                 }
-                .buttonStyle(.borderedProminent)
+                .glassButtonStyle(primary: true)
                 .controlSize(.small)
             } else if isGranted {
                 HStack(spacing: 4) {
@@ -277,7 +277,7 @@ private struct PermissionRow: View {
                         .padding(.horizontal, 16)
                         .padding(.vertical, 6)
                 }
-                .buttonStyle(.borderedProminent)
+                .glassButtonStyle(primary: true)
                 .controlSize(.small)
             }
         }

@@ -74,15 +74,6 @@ func validateParams(appPath: String, iconPath: String?, uidStr: String, gidStr: 
 
 // MARK: - Core Logic
 
-let args = CommandLine.arguments
-guard args.count >= 5 else {
-    print("Usage: seticon set|remove <appPath> [iconPath] <uid> <gid>")
-    exit(1)
-}
-
-let command = args[1]
-let appPath = args[2]
-
 // Recursively chown an .app bundle so the user owns it
 func takeOwnership(_ path: String, uid: uid_t, gid: gid_t) {
     chown(path, uid, gid)
@@ -93,45 +84,62 @@ func takeOwnership(_ path: String, uid: uid_t, gid: gid_t) {
     }
 }
 
-switch command {
-case "set":
-    guard args.count >= 6 else { print("FAIL: missing icon path or uid/gid"); exit(1) }
-    let iconPath = args[3]
-    let uidStr = args[4]
-    let gidStr = args[5]
+/// 顶层语句须位于入口点内（helper 与 `IconPadding.swift` 联合编译，属多文件编译）。
+@main
+struct SetIconHelperMain {
+    static func main() {
+        let args = CommandLine.arguments
+        guard args.count >= 5 else {
+            print("Usage: seticon set|remove <appPath> [iconPath] <uid> <gid>")
+            exit(1)
+        }
 
-    // Validate all parameters before any filesystem operation
-    guard let (uid, gid) = validateParams(appPath: appPath, iconPath: iconPath, uidStr: uidStr, gidStr: gidStr) else {
-        // validateParams calls exit(1) internally on failure
-        fatalError("validateParams should have exited")
+        let command = args[1]
+        let appPath = args[2]
+
+        switch command {
+        case "set":
+            guard args.count >= 6 else { print("FAIL: missing icon path or uid/gid"); exit(1) }
+            let iconPath = args[3]
+            let uidStr = args[4]
+            let gidStr = args[5]
+
+            // Validate all parameters before any filesystem operation
+            guard let (uid, gid) = validateParams(appPath: appPath, iconPath: iconPath, uidStr: uidStr, gidStr: gidStr) else {
+                // validateParams calls exit(1) internally on failure
+                fatalError("validateParams should have exited")
+            }
+
+            guard let rawImg = NSImage(contentsOfFile: iconPath) else {
+                print("FAIL: cannot load image")
+                exit(1)
+            }
+            // 与主程序直连路径保持一致：应用 macOS 图标留白，避免图标偏大。
+            let img = IconPadding.ensureMacOSIconPadding(rawImg)
+
+            takeOwnership(appPath, uid: uid, gid: gid)
+            let ok = NSWorkspace.shared.setIcon(img, forFile: appPath, options: [])
+            print(ok ? "OK (chowned \(uid):\(gid))" : "FAIL: setIcon returned false")
+            exit(ok ? 0 : 1)
+
+        case "remove":
+            guard args.count >= 5 else { print("FAIL: missing uid/gid"); exit(1) }
+            let uidStr = args[4]
+            let gidStr = args[5]
+
+            // Validate parameters (no iconPath for remove)
+            guard let (uid, gid) = validateParams(appPath: appPath, iconPath: nil, uidStr: uidStr, gidStr: gidStr) else {
+                fatalError("validateParams should have exited")
+            }
+
+            takeOwnership(appPath, uid: uid, gid: gid)
+            NSWorkspace.shared.setIcon(nil, forFile: appPath, options: [])
+            print("OK (chowned \(uid):\(gid))")
+            exit(0)
+
+        default:
+            print("FAIL: unknown command")
+            exit(1)
+        }
     }
-
-    guard let img = NSImage(contentsOfFile: iconPath) else {
-        print("FAIL: cannot load image")
-        exit(1)
-    }
-
-    takeOwnership(appPath, uid: uid, gid: gid)
-    let ok = NSWorkspace.shared.setIcon(img, forFile: appPath, options: [])
-    print(ok ? "OK (chowned \(uid):\(gid))" : "FAIL: setIcon returned false")
-    exit(ok ? 0 : 1)
-
-case "remove":
-    guard args.count >= 5 else { print("FAIL: missing uid/gid"); exit(1) }
-    let uidStr = args[4]
-    let gidStr = args[5]
-
-    // Validate parameters (no iconPath for remove)
-    guard let (uid, gid) = validateParams(appPath: appPath, iconPath: nil, uidStr: uidStr, gidStr: gidStr) else {
-        fatalError("validateParams should have exited")
-    }
-
-    takeOwnership(appPath, uid: uid, gid: gid)
-    NSWorkspace.shared.setIcon(nil, forFile: appPath, options: [])
-    print("OK (chowned \(uid):\(gid))")
-    exit(0)
-
-default:
-    print("FAIL: unknown command")
-    exit(1)
 }

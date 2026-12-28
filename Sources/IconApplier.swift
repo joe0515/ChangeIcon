@@ -137,7 +137,7 @@ final class IconApplier: ObservableObject {
         guard let rawImage = NSImage(contentsOfFile: icon.path) else {
             throw IconError.missingIcon
         }
-        let image = Self.ensureMacOSIconPadding(rawImage)
+        let image = IconPadding.ensureMacOSIconPadding(rawImage)
         logger.info("Applying icon: \(icon.lastPathComponent) → \(appPath)")
 
         if appPath.hasPrefix("/System/") {
@@ -151,47 +151,10 @@ final class IconApplier: ObservableObject {
     }
 
     // ──────────────────────────────────────────────
-    // MARK: - Icon Padding (macOS Big Sur+ spec)
+    // MARK: - Icon Padding
     // ──────────────────────────────────────────────
-
-    static func ensureMacOSIconPadding(_ image: NSImage) -> NSImage {
-        guard image.size.width > 0, image.size.height > 0 else { return image }
-        if iconHasSufficientPadding(image) { return image }
-
-        let size = image.size
-        let paddingRatio: CGFloat = 100.0 / 1024.0
-        let padX = size.width * paddingRatio
-        let padY = size.height * paddingRatio
-        let contentRect = NSRect(x: padX, y: padY, width: size.width - padX * 2, height: size.height - padY * 2)
-
-        let padded = NSImage(size: size)
-        padded.lockFocus()
-        defer { padded.unlockFocus() }
-        NSColor.clear.setFill()
-        NSRect(origin: .zero, size: size).fill()
-        image.draw(in: contentRect, from: .zero, operation: .sourceOver, fraction: 1.0)
-        return padded
-    }
-
-    nonisolated private static func iconHasSufficientPadding(_ image: NSImage) -> Bool {
-        guard let tiff = image.tiffRepresentation,
-              let rep = NSBitmapImageRep(data: tiff),
-              let data = rep.bitmapData else { return false }
-        let width = rep.pixelsWide, height = rep.pixelsHigh
-        guard width > 20, height > 20 else { return false }
-        let bpp = rep.bitsPerPixel / 8, rowBytes = rep.bytesPerRow, alphaIdx = 3
-
-        var transparentSamples = 0, totalSamples = 0
-        for x in stride(from: 0, to: width, by: 10) {
-            if data[rowBytes * 0 + x * bpp + alphaIdx] < 10 { transparentSamples += 1 }; totalSamples += 1
-            if data[rowBytes * (height - 1) + x * bpp + alphaIdx] < 10 { transparentSamples += 1 }; totalSamples += 1
-        }
-        for y in stride(from: 0, to: height, by: 10) {
-            if data[rowBytes * y + 0 * bpp + alphaIdx] < 10 { transparentSamples += 1 }; totalSamples += 1
-            if data[rowBytes * y + (width - 1) * bpp + alphaIdx] < 10 { transparentSamples += 1 }; totalSamples += 1
-        }
-        return Double(transparentSamples) / Double(max(totalSamples, 1)) > 0.90
-    }
+    // 图标留白处理已提取至 `Sources/IconPadding.swift`（与 seticon_helper 共用），
+    // 此处直接调用共享实现，确保直连路径与管理员授权路径行为一致。
 
     private func clearIcon(app: String) async throws {
         NSWorkspace.shared.setIcon(nil, forFile: app, options: [])

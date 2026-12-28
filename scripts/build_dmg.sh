@@ -8,8 +8,8 @@ ARCH="${1:-arm64}"
 # Version is read from Info.plist to keep it in sync with the bundled build
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$ROOT_DIR/Resources/Info.plist" 2>/dev/null || echo '0.6.2')"
 
-# Use Xcode toolchain (required for macOS 27 SDK builds)
-export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode-beta.app/Contents/Developer}"
+# Use Xcode toolchain (default to the active `xcode-select` toolchain)
+export DEVELOPER_DIR="${DEVELOPER_DIR:-$(xcode-select -p)}"
 echo "🛠  Toolchain: $DEVELOPER_DIR"
 DMG_NAME="ChangeIcon-${VERSION}-${ARCH}.dmg"
 APP_DIR="$ROOT_DIR/build/ChangeIcon.app"
@@ -53,7 +53,7 @@ cp "$BINARY_SRC" "$APP_DIR/Contents/MacOS/ChangeIcon"
 chmod +x "$APP_DIR/Contents/MacOS/ChangeIcon"
 
 # Build and copy helper（指定目标架构，避免交叉编译时 helper 与本机架构不一致）
-swiftc "$ROOT_DIR/seticon_helper.swift" -target "${ARCH}-apple-macosx14.0" -o "$ROOT_DIR/build/seticon-${ARCH}"
+swiftc "$ROOT_DIR/seticon_helper.swift" "$ROOT_DIR/Sources/IconPadding.swift" -target "${ARCH}-apple-macosx14.0" -o "$ROOT_DIR/build/seticon-${ARCH}"
 cp "$ROOT_DIR/build/seticon-${ARCH}" "$APP_DIR/Contents/MacOS/seticon"
 chmod +x "$APP_DIR/Contents/MacOS/seticon"
 
