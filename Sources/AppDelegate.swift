@@ -32,6 +32,10 @@ final class SharedAppState {
         logger.info("ChangeIcon started")
         SharedAppState.shared.appDelegate = self
 
+        // 先创建并发布进程级状态：主窗口关闭后菜单栏菜单、外观监听与 Dock
+        // 图标监控仍需访问 store / appearance / applier 等对象。
+        AppModel.shared.publishToSharedState()
+
         activityToken = ProcessInfo.processInfo.beginActivity(
             options: [.latencyCritical, .userInitiated],
             reason: "Monitoring system appearance changes"
@@ -128,6 +132,7 @@ final class SharedAppState {
             try? await Task.sleep(nanoseconds: 500_000_000)
             guard !Task.isCancelled else { return }
             await applier.applyIfNeeded(schemes: store.schemes, appearance: mode, force: true)
+            s.previewCache?.removeAll()
             guard !Task.isCancelled else { return }
 
             let attrs: [FileAttributeKey: Any] = [.modificationDate: Date()]
@@ -168,6 +173,7 @@ final class SharedAppState {
                 try? dk.run()
                 dk.waitUntilExit()
             }
+            s.previewCache?.removeAll()
             logger.info("Appearance-driven icon refresh complete")
         }
     }
@@ -451,7 +457,9 @@ final class SharedAppState {
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
-        window.backgroundColor = .clear
+        // 设置窗口使用系统标准窗口背景：此前设为透明色且内容视图无背景，
+        // 会直接透出桌面，表现为窗口没有边框与底色。
+        window.backgroundColor = .windowBackgroundColor
         window.isOpaque = true
         window.hasShadow = true
         let view = SettingsView()
@@ -494,7 +502,10 @@ final class SharedAppState {
         guard let s = SharedAppState.shared.store,
               let a = SharedAppState.shared.appearance,
               let apl = SharedAppState.shared.applier else { return }
-        Task { await apl.applyIfNeeded(schemes: s.schemes, appearance: a.current, force: true) }
+        Task {
+            await apl.applyIfNeeded(schemes: s.schemes, appearance: a.current, force: true)
+            SharedAppState.shared.previewCache?.removeAll()
+        }
     }
 
     @objc private func applyScheme(_ sender: NSMenuItem) {
@@ -504,7 +515,10 @@ final class SharedAppState {
               let a = SharedAppState.shared.appearance,
               let apl = SharedAppState.shared.applier,
               let scheme = s.schemes.first(where: { $0.id == id }) else { return }
-        Task { await apl.apply([scheme], appearance: a.current) }
+        Task {
+            await apl.apply([scheme], appearance: a.current)
+            SharedAppState.shared.previewCache?.removeAll()
+        }
     }
 
     @objc private func refreshCache() {

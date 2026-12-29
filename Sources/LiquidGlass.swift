@@ -49,6 +49,23 @@ extension View {
         }
     }
 
+    /// 圆形液态玻璃按钮容器（与 macOS 27 系统侧边栏切换按钮一致）。
+    /// - Parameter size: 圆形直径（pt）
+    @ViewBuilder
+    func glassCircleButton(size: CGFloat = 32) -> some View {
+        if #available(macOS 26.0, *) {
+            self.frame(width: size, height: size)
+                .glassEffect(.regular.interactive(true), in: Circle())
+        } else {
+            self.frame(width: size, height: size)
+                .background(.regularMaterial, in: Circle())
+                .overlay(
+                    Circle()
+                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5)
+                )
+        }
+    }
+
     /// 将相邻玻璃控件编组，统一光学折射（macOS 26+）。
     /// 依据 Liquid Glass 规范：并排的 2 个及以上玻璃按钮必须包裹在
     /// `GlassEffectContainer` 中，系统才会统一计算相邻控件间的折射与融合。

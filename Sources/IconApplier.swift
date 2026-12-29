@@ -40,7 +40,8 @@ final class IconApplier: ObservableObject {
         var appliedPaths: [String] = []
 
         // ── First pass: direct setIcon for each app ──
-        var adminBatch: [(app: String, icon: String, name: String)] = []
+        var adminBatch: [(id: UUID, app: String, icon: String, name: String)] = []
+        var appliedSchemes: [(id: UUID, app: String)] = []
 
         for (i, scheme) in schemes.enumerated() {
             currentProgress = (i + 1, schemes.count)
@@ -55,11 +56,8 @@ final class IconApplier: ObservableObject {
             do {
                 try await applyIconOnce(app: scheme.appURL, icon: iconURL)
                 appliedPaths.append(scheme.appURL.path)
+                appliedSchemes.append((scheme.id, scheme.appURL.path))
                 appendLog("已为 \(scheme.appName) 应用\(appearance.title)图标", isError: false)
-                NotificationCenter.default.post(
-                    name: .iconSchemeApplied, object: nil,
-                    userInfo: ["id": scheme.id, "mode": appearance]
-                )
             } catch let error as IconError {
                 switch error {
                 case .systemApp:
@@ -69,7 +67,7 @@ final class IconApplier: ObservableObject {
                         permissionGuideMessage = "系统应用（如 Finder、Safari）需要关闭 SIP 才能更换图标。\n\n操作指引：重启 Mac → 按住 Cmd+R 进入恢复模式 → 打开终端 → 运行 `csrutil disable` → 重启。"
                     }
                 case .needsAdmin:
-                    adminBatch.append((app: scheme.appURL.path, icon: iconURL.path, name: scheme.appName))
+                    adminBatch.append((id: scheme.id, app: scheme.appURL.path, icon: iconURL.path, name: scheme.appName))
                 case .adminCancelled:
                     appendLog("\(scheme.appName): 管理员授权被取消", isError: true)
                 default:
@@ -88,6 +86,7 @@ final class IconApplier: ObservableObject {
                 try await runBatchAdminCommand(adminBatch)
                 for item in adminBatch {
                     appliedPaths.append(item.app)
+                    appliedSchemes.append((item.id, item.app))
                     appendLog("已为 \(item.name) 应用\(appearance.title)图标", isError: false)
                 }
             } catch let error as IconError {
@@ -105,6 +104,17 @@ final class IconApplier: ObservableObject {
             for path in appliedPaths {
                 try? FileManager.default.setAttributes(attrs, ofItemAtPath: path)
             }
+            // 直连路径与管理员路径统一更新状态并通知界面刷新图标：
+            // 之前只有直连路径发通知，管理员路径的图标不会刷新且 lastAppliedMode 不更新。
+            // 状态更新放在 AppDelegate/AppModel 中，不依赖主窗口是否打开。
+            for item in appliedSchemes {
+                SharedAppState.shared.store?.markApplied(item.id, mode: appearance)
+                NotificationCenter.default.post(
+                    name: .iconSchemeApplied, object: nil,
+                    userInfo: ["id": item.id, "mode": appearance]
+                )
+            }
+            SharedAppState.shared.previewCache?.removeAll()
         }
     }
 
@@ -114,6 +124,7 @@ final class IconApplier: ObservableObject {
         do {
             try await clearIcon(app: scheme.appURL.path)
             appendLog("已恢复 \(scheme.appName) 的原始图标", isError: false)
+            SharedAppState.shared.previewCache?.removeAll()
         } catch {
             appendLog("恢复失败: \(error.localizedDescription)", isError: true)
         }
@@ -188,7 +199,7 @@ final class IconApplier: ObservableObject {
     ///    unavailable, fall back to the legacy `osascript with administrator
     ///    privileges` path (one prompt per batch operation).
 
-    private func runBatchAdminCommand(_ items: [(app: String, icon: String, name: String)]) async throws {
+    private func runBatchAdminCommand(_ items: [(id: UUID, app: String, icon: String, name: String)]) async throws {
         guard let helper = bundleHelperPath() else {
             throw IconError.needsAdmin("辅助工具未嵌入")
         }
@@ -282,7 +293,7 @@ final class IconApplier: ObservableObject {
     /// This is the **existing** behaviour preserved intact as a fallback when
     /// the sudo NOPASSWD path is unavailable.  It presents one authentication
     /// dialog per batch operation.
-    private func runBatchViaOsascript(_ items: [(app: String, icon: String, name: String)], helper: String, uid: uid_t, gid: gid_t) async throws {
+    private func runBatchViaOsascript(_ items: [(id: UUID, app: String, icon: String, name: String)], helper: String, uid: uid_t, gid: gid_t) async throws {
         var lines = ["#!/bin/bash", "set -e"]
         for item in items {
             // Pass user uid/gid so the helper (running as root) can chown
@@ -330,7 +341,7 @@ final class IconApplier: ObservableObject {
     /// The dialog explains that a one-time configuration eliminates future
     /// password prompts during icon switching.  Returns `true` if the user
     /// clicks the "配置" button.
-    private func showSudoersSetupPrompt(items: [(app: String, icon: String, name: String)]) async -> Bool {
+    private func showSudoersSetupPrompt(items: [(id: UUID, app: String, icon: String, name: String)]) async -> Bool {
         let appNames = items.map(\.name).joined(separator: "、")
 
         return await withCheckedContinuation { cont in

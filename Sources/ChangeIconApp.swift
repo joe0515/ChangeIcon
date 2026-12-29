@@ -10,18 +10,20 @@ private let logger = Logger(subsystem: "com.local.ChangeIcon", category: "App")
 /// because SwiftUI's `App`/`WindowGroup` entry point makes macOS 27 render
 /// legacy flat traffic lights instead of native Liquid Glass traffic lights.
 struct ChangeIconApp: View {
-    @StateObject private var store = IconSchemeStore()
-    @StateObject private var appearance = AppearanceMonitor()
-    @StateObject private var applier = IconApplier()
-    @StateObject private var previewCache = IconPreviewCache()
-    @StateObject private var suggestionEngine = IconSuggestionEngine()
-    @StateObject private var userIconLibrary = UserIconLibrary.shared
+    // 应用级状态来自进程级容器 AppModel，而非本视图的 @StateObject：
+    // 主窗口关闭后视图销毁，状态必须继续存活，否则菜单栏菜单会退化为「加载中...」。
+    @ObservedObject private var store = AppModel.shared.store
+    @ObservedObject private var appearance = AppModel.shared.appearance
+    @ObservedObject private var applier = AppModel.shared.applier
+    @ObservedObject private var previewCache = AppModel.shared.previewCache
+    @ObservedObject private var suggestionEngine = AppModel.shared.suggestionEngine
+    @ObservedObject private var userIconLibrary = AppModel.shared.userIconLibrary
 
     /// Permission detection and management
-    @StateObject private var permissions = PermissionManager()
-    @StateObject private var dock = DockManager()
-    @StateObject private var sudoersManager = SudoersManager.shared
-    @StateObject private var backup = BackupManager()
+    @ObservedObject private var permissions = AppModel.shared.permissions
+    @ObservedObject private var dock = AppModel.shared.dock
+    @ObservedObject private var sudoersManager = AppModel.shared.sudoersManager
+    @ObservedObject private var backup = AppModel.shared.backup
 
     private var shouldShowGuide: Bool {
         !permissions.userDismissed && !permissions.allGranted
@@ -45,14 +47,7 @@ struct ChangeIconApp: View {
         .windowGlassBackground(guideWidth: shouldShowGuide ? 520 : nil)
         .onAppear {
             permissions.checkAll()
-            SharedAppState.shared.store = store
-            SharedAppState.shared.appearance = appearance
-            SharedAppState.shared.applier = applier
-            SharedAppState.shared.previewCache = previewCache
-            SharedAppState.shared.dock = dock
-            SharedAppState.shared.permissions = permissions
-            SharedAppState.shared.sudoersManager = sudoersManager
-            SharedAppState.shared.backup = backup
+            AppModel.shared.publishToSharedState()
             Task { await sudoersManager.checkConfiguration() }
         }
         .alert(dock.restartAlertTitle, isPresented: $dock.needsRestartAlert) {
@@ -83,6 +78,7 @@ struct ChangeIconApp: View {
             .task {
                 logger.info("Initial appearance: \(appearance.current.title, privacy: .public)")
                 await applier.applyIfNeeded(schemes: store.schemes, appearance: appearance.current)
+                previewCache.removeAll()
             }
             // Appearance changes are handled by AppDelegate.onAppearanceChanged()
             // to avoid double Dock restart (AppDelegate + this onChange)

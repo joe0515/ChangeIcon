@@ -41,24 +41,18 @@ struct ContentView: View {
             selection = selection ?? store.schemes.first?.id
         }
         .onChange(of: store.schemes) { _, schemes in
+            // 方案变更（设置/清除图标、启用开关、导入、应用状态更新）后刷新应用图标
+            previewCache.removeAll()
             if let selection, schemes.contains(where: { $0.id == selection }) {
                 return
             }
             withAnimation(.easeInOut(duration: 0.2)) { selection = schemes.first?.id }
         }
         .onReceive(NotificationCenter.default.publisher(for: .iconSchemeApplied)) { notification in
-            guard
-                let id = notification.userInfo?["id"] as? UUID,
-                let mode = notification.userInfo?["mode"] as? AppearanceMode
+            guard let id = notification.userInfo?["id"] as? UUID,
+                  let scheme = store.schemes.first(where: { $0.id == id })
             else { return }
-            store.markApplied(
-                id,
-                mode: mode
-            )
-            // Invalidate preview cache so app icon reflects current state
-            if let scheme = store.schemes.first(where: { $0.id == id }) {
-                previewCache.invalidateAppIcon(for: scheme.appURL)
-            }
+            previewCache.invalidateAppIcon(for: scheme.appURL)
         }
         .alert("🔐 权限设置引导", isPresented: $applier.needsPermissionSetup) {
             Button("打开系统设置") {
@@ -100,11 +94,16 @@ struct ContentView: View {
             .padding(.horizontal, 10)
             .frame(height: 36)
             .glassField(cornerRadius: 10)
-            .padding([.horizontal, .top], 12)
+            // 左右边界与下方列表选中行保持一致（均为 12pt），底部留出明确间距，
+            // 避免列表滚到顶端时首个应用行紧贴搜索框。
+            .padding(.horizontal, 11)
+            .padding(.top, 12)
+            .padding(.bottom, 16)
 
             List(filteredSchemes, selection: $selection) { scheme in
                 AppRow(scheme: scheme, isCurrentMode: scheme.lastAppliedMode == appearance.current)
                     .tag(scheme.id)
+                    .listRowInsets(EdgeInsets(top: 6, leading: 11, bottom: 6, trailing: 11))
                     .contextMenu {
                         Button("在 Finder 中显示") {
                             NSWorkspace.shared.activateFileViewerSelecting([scheme.appURL])
@@ -157,23 +156,26 @@ struct ContentView: View {
 
                 Spacer()
 
-                Menu {
-                    Button("导入图标包") { importIconPack() }
-                    Divider()
-                    Button("导出方案...") { exportSchemes() }
-                    Button("导入方案...") { importSchemes() }
-                    Divider()
-                    Button("撤销 (⌘Z)") { store.undo() }
-                        .disabled(!store.canUndo)
-                } label: {
-                    Image(systemName: "ellipsis.circle")
+                // SwiftUI Menu 的 .button / .borderlessButton 样式会覆盖自定义标签的
+                // .glassEffect（只渲染系统按钮外观，且附加下拉箭头）。改用普通 Button
+                // 承载液态玻璃圆形外观，点击时从锚点 NSView 弹出原生 NSMenu。
+                GlassMenuButton(items: [
+                    ActionMenuItem("导入图标包") { importIconPack() },
+                    NSMenuItem.separator(),
+                    ActionMenuItem("导出方案...") { exportSchemes() },
+                    ActionMenuItem("导入方案...") { importSchemes() },
+                    NSMenuItem.separator(),
+                    ActionMenuItem("撤销 (⌘Z)", disabled: !store.canUndo) { store.undo() }
+                ]) {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 15, weight: .semibold))
+                        .glassCircleButton(size: 36)
                 }
-                .menuStyle(.borderlessButton)
-                .frame(width: 28)
             }
             .glassGroup(spacing: 10)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+            .padding(.leading, 16)
+            .padding(.trailing, 8)
+            .padding(.vertical, 8)
         }
     }
 
@@ -235,6 +237,18 @@ struct ContentView: View {
         selection = panel.urls.first.flatMap { url in
             store.schemes.first { $0.appURL.standardizedFileURL == url.standardizedFileURL }?.id
         } ?? selection
+        for url in panel.urls {
+            applyNewlyAddedScheme(url)
+        }
+    }
+
+    /// 新添加的应用立即同步当前外观图标，避免列表/详情停留在旧图标或蓝色文件夹占位图。
+    private func applyNewlyAddedScheme(_ url: URL) {
+        previewCache.removeAll()
+        guard let scheme = store.schemes.first(where: {
+            $0.appURL.standardizedFileURL == url.standardizedFileURL
+        }), scheme.enabled, scheme.iconURL(for: appearance.current) != nil else { return }
+        Task { await applier.apply([scheme], appearance: appearance.current) }
     }
 
     private func importIconPack() {
@@ -280,6 +294,7 @@ struct ContentView: View {
                 Task { @MainActor in
                     store.addApp(url)
                     selection = store.schemes.first { $0.appURL.standardizedFileURL == url.standardizedFileURL }?.id ?? selection
+                    applyNewlyAddedScheme(url)
                 }
             }
         }
@@ -1294,5 +1309,73 @@ private struct IconDropTarget: View {
 
     nonisolated private static func isSupported(_ url: URL) -> Bool {
         ["icns", "png", "jpg", "jpeg", "tif", "tiff"].contains(url.pathExtension.lowercased())
+    }
+}
+
+// MARK: - Liquid Glass circular menu button
+
+/// 带液态玻璃圆形外观的菜单按钮：外观由 SwiftUI 绘制，点击由覆盖其上的
+/// AppKit 视图直接接收 mouseDown 并弹出原生 NSMenu。
+/// 不使用 SwiftUI Button 的 action：在 macOS 27 中，交互式液态玻璃
+/// （`glassEffect(.regular.interactive(true))`）与 `GlassEffectContainer`
+/// 组合时 Button 的点击回调可能不触发，导致菜单丢失；由 NSView 接收
+/// mouseDown 可稳定弹出原有菜单。
+private struct GlassMenuButton<Label: View>: View {
+    let items: [NSMenuItem]
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
+        label()
+            .overlay(MenuTriggerHost(items: items))
+    }
+}
+
+private struct MenuTriggerHost: NSViewRepresentable {
+    let items: [NSMenuItem]
+
+    func makeNSView(context: Context) -> MenuTriggerView {
+        let view = MenuTriggerView()
+        view.items = items
+        return view
+    }
+
+    func updateNSView(_ nsView: MenuTriggerView, context: Context) {
+        nsView.items = items
+    }
+}
+
+private final class MenuTriggerView: NSView {
+    var items: [NSMenuItem] = []
+
+    override var isFlipped: Bool { true }
+
+    /// 窗口非激活时也接受首次点击，避免第一次点击仅激活窗口。
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        let menu = NSMenu()
+        for item in items { menu.addItem(item) }
+        // isFlipped = true：y 向下为正，菜单从按钮下方弹出。
+        menu.popUp(positioning: nil, at: NSPoint(x: bounds.width, y: bounds.height + 6), in: self)
+    }
+}
+
+
+private final class ActionMenuItem: NSMenuItem {
+    private var handler: (() -> Void)?
+
+    init(_ title: String, disabled: Bool = false, handler: @escaping () -> Void) {
+        self.handler = handler
+        super.init(title: title, action: #selector(fire), keyEquivalent: "")
+        target = self
+        isEnabled = !disabled
+    }
+
+    required init(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    @objc private func fire() {
+        handler?()
     }
 }
