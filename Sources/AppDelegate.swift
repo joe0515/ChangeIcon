@@ -346,6 +346,10 @@ final class SharedAppState {
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
         window.identifier = NSUserInterfaceItemIdentifier("main")
+        // 代码创建的 NSWindow 默认 isReleasedWhenClosed = true：关闭时 AppKit 会
+        // 额外 release 一次，而本窗口由 ARC 管理且 SharedAppState.mainWindow 仅为
+        // 弱引用，二次释放会在自动释放池回收时崩溃（SIGSEGV）。必须交给 ARC 管理。
+        window.isReleasedWhenClosed = false
         window.title = "ChangeIcon"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
@@ -441,6 +445,8 @@ final class SharedAppState {
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: false
         )
+        // 同主窗口：避免关闭设置窗口时被 AppKit 额外释放导致崩溃
+        window.isReleasedWhenClosed = false
         window.title = "设置"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true

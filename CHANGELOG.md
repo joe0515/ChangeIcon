@@ -1,3 +1,30 @@
+# ChangeIcon v0.8.1
+
+> 发布日期：2026-12-29
+
+---
+
+## 🔧 Bug 修复
+
+### 点击关闭按钮导致意外退出
+
+- **现象**：点击主窗口左上角红色关闭按钮，应用弹出「意外退出」崩溃对话框（SIGSEGV）
+- **根因**：v0.8.0 改为 AppKit 原生创建窗口后，`NSWindow` 默认 `isReleasedWhenClosed = true`；窗口由 ARC 管理且 `SharedAppState.mainWindow` 仅为弱引用，关闭时 AppKit 额外 release 一次，与 ARC 释放叠加成二次释放，在自动释放池回收（`objc_release`）时崩溃
+- **修复**：主窗口与设置窗口创建后显式设置 `isReleasedWhenClosed = false`，窗口生命周期完全交给 ARC 管理
+- **验证**：关闭主窗口 → 进程存活无崩溃；重新打开生成新窗口且不重复建窗；设置窗口打开/关闭均正常
+
+### 涉及文件
+- `Sources/AppDelegate.swift` — 主窗口与设置窗口均设置 `isReleasedWhenClosed = false`
+
+## 📦 下载
+
+| 文件 | 架构 |
+|------|------|
+| ChangeIcon-0.8.1-arm64.dmg | Apple Silicon |
+| ChangeIcon-0.8.1-x86_64.dmg | Intel Mac |
+
+---
+
 # ChangeIcon v0.8.0
 
 > 发布日期：2026-12-29
